@@ -76,6 +76,12 @@ label.field { display: block; font-weight: 600; }
 .field input { display: block; width: 100%; margin-top: .35rem; min-height: 3rem; padding: .5rem .75rem; border: 2px solid var(--line); border-radius: 6px; background: var(--ground); font-weight: 400; }
 fieldset { border: 0; margin: 1.25rem 0 0; padding: 0; }
 legend { padding: 0; font-weight: 600; margin-bottom: .35rem; }
+.modes { display: grid; grid-template-columns: repeat(2, 1fr); gap: .3rem; margin-bottom: .5rem; }
+.modes label { position: relative; }
+.modes input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.modes span { display: grid; place-items: center; min-height: 2.75rem; border: 2px solid var(--line); border-radius: 6px; font-size: .9375rem; font-weight: 600; padding: 0 .5rem; }
+.modes input:checked + span { background: var(--action); border-color: var(--action); color: var(--on-action); }
+.modes input:focus-visible + span { outline: 3px solid var(--ink); outline-offset: 2px; }
 .days { display: grid; grid-template-columns: repeat(7, 1fr); gap: .3rem; }
 .days label { position: relative; }
 .days input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
@@ -165,9 +171,15 @@ legend { padding: 0; font-weight: 600; margin-bottom: .35rem; }
     <h2 id="dialogTitle"></h2>
     <label class="field"><span id="fieldName"></span><input id="text" maxlength="120" required autocomplete="off"></label>
     <fieldset id="repeat">
-      <legend>Repeat on</legend>
-      <div class="days" id="days"></div>
-      <p class="hint">Pick no days for a one-time to-do. It stays on the list until you finish it.</p>
+      <legend>When</legend>
+      <div class="modes" id="modes">
+        <label><input type="radio" name="mode" value="today"><span>Just today</span></label>
+        <label><input type="radio" name="mode" value="everyday"><span>Every day</span></label>
+        <label><input type="radio" name="mode" value="pick"><span>Pick days</span></label>
+        <label><input type="radio" name="mode" value="until"><span>Until done</span></label>
+      </div>
+      <div class="days" id="days" hidden></div>
+      <p class="hint" id="modeHint"></p>
     </fieldset>
     <div class="actions">
       <button class="btn main" id="save"></button>
@@ -346,6 +358,28 @@ function drawSlats(due, won) {
 
 /* ---------- Add and edit ---------- */
 DAY_NAMES.forEach((name, i) => $("days").append(el("label", {}, el("input", { type: "checkbox", value: i }), el("span", { textContent: name }))));
+
+const MODE_HINTS = {
+  today: "This to-do is only for today.",
+  everyday: "Repeats every day from today.",
+  pick: "Pick which days it repeats on.",
+  until: "Stays on your list every day until you finish it."
+};
+function setMode(mode) {
+  document.querySelectorAll('#modes input').forEach(r => r.checked = r.value === mode);
+  $("days").hidden = mode !== "pick";
+  $("modeHint").textContent = MODE_HINTS[mode] || "";
+}
+document.querySelectorAll('#modes input').forEach(r => r.addEventListener("change", () => setMode(r.value)));
+
+function itemMode(item) {
+  if (!item) return "today";
+  if (item.days.length === 7) return "everyday";
+  if (item.days.length > 0) return "pick";
+  if (item.scheduled) return "today";
+  return "until";
+}
+
 function openDialog(kind, item = null, forDate = null) {
   editing = { kind, item, forDate };
   const noun = kind === "task" ? "to-do" : "reward";
@@ -354,6 +388,8 @@ function openDialog(kind, item = null, forDate = null) {
   $("save").textContent = item ? "Save" : "Add " + noun;
   $("text").value = item?.text ?? "";
   $("repeat").hidden = kind !== "task";
+  const mode = item ? itemMode(item) : "today";
+  setMode(mode);
   $("days").querySelectorAll("input").forEach(b => b.checked = !!item?.days?.includes(Number(b.value)));
   $("remove").hidden = !item;
   $("dialog").showModal();
@@ -361,19 +397,23 @@ function openDialog(kind, item = null, forDate = null) {
 }
 $("form").onsubmit = e => {
   e.preventDefault();
-  const text = $("text").value.trim(), { kind, item } = editing;
+  const text = $("text").value.trim(), { kind, item, forDate } = editing;
   if (!text) { $("text").value = ""; $("text").reportValidity(); return; }
   if (kind === "reward") item ? item.text = text : data.rewards.push({ id: newId(), text });
   else {
-    const days = [...$("days").querySelectorAll("input:checked")].map(b => Number(b.value));
+    const mode = document.querySelector('#modes input:checked')?.value || "today";
+    let days, scheduled;
+    if (mode === "everyday") { days = [0,1,2,3,4,5,6]; scheduled = null; }
+    else if (mode === "pick") { days = [...$("days").querySelectorAll("input:checked")].map(b => Number(b.value)); scheduled = null; }
+    else if (mode === "until") { days = []; scheduled = null; }
+    else { days = []; scheduled = forDate || today(); }
     if (item) {
       const wasDone = isDone(item);
-      Object.assign(item, { text, days });
+      Object.assign(item, { text, days, scheduled });
       item.doneOn = isOnce(item) && wasDone ? today() : null;
       if (!isOnce(item) && wasDone && !day().done.includes(item.id)) day().done.push(item.id);
     } else {
-      const sched = editing.forDate && editing.forDate !== today() ? editing.forDate : null;
-      data.tasks.push({ id: newId(), text, days, created: sched || today(), doneOn: null, scheduled: days.length ? null : sched });
+      data.tasks.push({ id: newId(), text, days, created: scheduled || today(), doneOn: null, scheduled });
     }
     checkWin();
   }
