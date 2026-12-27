@@ -86,6 +86,27 @@ legend { padding: 0; font-weight: 600; margin-bottom: .35rem; }
 
 .toast { position: fixed; left: 50%; bottom: calc(5.5rem + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 2rem); display: flex; align-items: center; gap: .75rem; padding: .5rem 1rem; border-radius: 6px; background: var(--ink); color: var(--ground); }
 .toast button { min-height: 2.75rem; border: 0; background: none; color: inherit; font-weight: 700; text-decoration: underline; }
+
+/* Calendar */
+.cal-nav { display: flex; align-items: center; gap: .5rem; margin: .75rem 0 1rem; }
+.cal-nav h2 { flex: 1; margin: 0; text-align: center; font-size: 1.125rem; }
+.cal-nav button { width: 2.75rem; height: 2.75rem; border: 2px solid var(--line); border-radius: 6px; background: none; display: grid; place-items: center; font-weight: 700; font-size: 1.125rem; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.cal-grid .cal-head { font-size: .8125rem; font-weight: 700; color: var(--soft); padding: .35rem 0; }
+.cal-cell { position: relative; aspect-ratio: 1; display: grid; place-items: center; border-radius: 6px; font-size: .9375rem; font-weight: 600; cursor: pointer; border: 2px solid transparent; background: none; color: var(--ink); padding: 0; }
+.cal-cell:hover { background: var(--raised); }
+.cal-cell.other { color: var(--soft); opacity: .4; pointer-events: none; }
+.cal-cell.today { border-color: var(--action); }
+.cal-cell.selected { background: var(--action); color: var(--on-action); border-color: var(--action); }
+.cal-cell .cal-dot { position: absolute; bottom: 3px; left: 50%; transform: translateX(-50%); display: flex; gap: 2px; }
+.cal-dot span { width: 4px; height: 4px; border-radius: 50%; }
+.cal-dot .dot-done { background: var(--action); }
+.cal-dot .dot-partial { background: var(--reward); }
+.cal-dot .dot-missed { background: var(--danger); }
+.cal-day-header { display: flex; align-items: center; gap: .75rem; margin: 1.25rem 0 .5rem; }
+.cal-day-header h2 { margin: 0; font-size: 1.125rem; flex: 1; }
+.cal-day-header .btn { margin: 0; }
+
 @media (prefers-reduced-motion: reduce) { .slat { transition: none; } }
 </style>
 </head>
@@ -103,6 +124,17 @@ legend { padding: 0; font-weight: 600; margin-bottom: .35rem; }
     <ul id="tasks"></ul>
     <h2 id="laterTitle">On other days</h2>
     <ul id="later"></ul>
+  </section>
+
+  <section id="calendar" hidden>
+    <h1>Calendar</h1>
+    <div class="cal-nav">
+      <button id="calPrev" aria-label="Previous month">&#8249;</button>
+      <h2 id="calMonth"></h2>
+      <button id="calNext" aria-label="Next month">&#8250;</button>
+    </div>
+    <div class="cal-grid" id="calGrid"></div>
+    <div id="calDay"></div>
   </section>
 
   <section id="rewards" hidden>
@@ -123,6 +155,7 @@ legend { padding: 0; font-weight: 600; margin-bottom: .35rem; }
 
 <nav aria-label="Main"><div>
   <button class="tab" data-view="today">Today</button>
+  <button class="tab" data-view="calendar">Calendar</button>
   <button class="tab" data-view="rewards">Rewards</button>
   <button class="btn main" id="add"></button>
 </div></nav>
@@ -166,7 +199,7 @@ function clean(raw) {
   if (!raw || !["tasks", "rewards", "earned"].every(k => Array.isArray(raw[k])) || !raw.days || typeof raw.days !== "object" || Array.isArray(raw.days)) throw new Error("Not a Shutters backup");
   const isDate = v => /^\d{4}-\d\d-\d\d$/.test(v), text = v => String(v ?? "").slice(0, 120), ok = x => x && x.id && x.text;
   return {
-    tasks: raw.tasks.filter(ok).map(t => ({ id: String(t.id), text: text(t.text), days: (Array.isArray(t.days) ? t.days : []).filter(d => DAY_NAMES[d]), created: isDate(t.created) ? t.created : dateKey(), doneOn: isDate(t.doneOn) ? t.doneOn : null })),
+    tasks: raw.tasks.filter(ok).map(t => ({ id: String(t.id), text: text(t.text), days: (Array.isArray(t.days) ? t.days : []).filter(d => DAY_NAMES[d]), created: isDate(t.created) ? t.created : dateKey(), doneOn: isDate(t.doneOn) ? t.doneOn : null, scheduled: isDate(t.scheduled) ? t.scheduled : null })),
     rewards: raw.rewards.filter(ok).map(r => ({ id: String(r.id), text: text(r.text) })),
     earned: raw.earned.filter(e => ok(e) && isDate(e.date)).map(e => ({ id: String(e.id), date: e.date, text: text(e.text), used: !!e.used })),
     days: Object.fromEntries(Object.entries(raw.days).filter(([k, d]) => isDate(k) && d).map(([k, d]) => [k, { done: Array.isArray(d.done) ? d.done.map(String) : [], rewardId: d.rewardId ?? null, count: Number(d.count) || 0, won: !!d.won }])),
@@ -188,7 +221,7 @@ function write() {
 
 const today = () => dateKey();
 const isOnce = t => !t.days.length;
-const isDue = (t, key) => isOnce(t) ? !t.doneOn || t.doneOn === key : t.created <= key && t.days.includes(fromKey(key).getDay());
+const isDue = (t, key) => isOnce(t) ? (t.scheduled ? t.scheduled === key && (!t.doneOn || t.doneOn === key) : !t.doneOn || t.doneOn === key) : t.created <= key && t.days.includes(fromKey(key).getDay());
 const dueToday = () => data.tasks.filter(t => isDue(t, today()));
 const isDone = t => isOnce(t) ? t.doneOn === today() : day().done.includes(t.id);
 const day = () => data.days[today()] ??= { done: [], rewardId: null, count: 0, won: false };
@@ -246,7 +279,11 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 function repeatText(t) {
-  if (isOnce(t)) return t.created < today() && !t.doneOn ? "Carried over" : null;
+  if (isOnce(t)) {
+    if (t.scheduled && t.scheduled > today()) return "Scheduled " + fromKey(t.scheduled).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    if (t.scheduled && t.scheduled < today() && !t.doneOn) return "Carried over from " + fromKey(t.scheduled).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    return t.created < today() && !t.doneOn ? "Carried over" : null;
+  }
   const s = [...t.days].sort().join("");
   return s === "0123456" ? "Every day" : s === "12345" ? "Weekdays" : s === "06" ? "Weekends" : [...t.days].sort().map(d => DAY_NAMES[d]).join(", ");
 }
@@ -263,9 +300,10 @@ function render() {
   day().count = due.length;
 
   $("today").hidden = view !== "today";
+  $("calendar").hidden = view !== "calendar";
   $("rewards").hidden = view !== "rewards";
   document.querySelectorAll(".tab").forEach(t => t.dataset.view === view ? t.setAttribute("aria-current", "page") : t.removeAttribute("aria-current"));
-  $("add").textContent = view === "today" ? "Add to-do" : "Add reward";
+  $("add").textContent = view === "rewards" ? "Add reward" : "Add to-do";
 
   $("date").textContent = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
   $("streak").textContent = n ? n + (n === 1 ? " day finished in a row" : " days finished in a row") : "Finish today to start a streak";
@@ -308,8 +346,8 @@ function drawSlats(due, won) {
 
 /* ---------- Add and edit ---------- */
 DAY_NAMES.forEach((name, i) => $("days").append(el("label", {}, el("input", { type: "checkbox", value: i }), el("span", { textContent: name }))));
-function openDialog(kind, item = null) {
-  editing = { kind, item };
+function openDialog(kind, item = null, forDate = null) {
+  editing = { kind, item, forDate };
   const noun = kind === "task" ? "to-do" : "reward";
   $("dialogTitle").textContent = (item ? "Edit " : "Add ") + noun;
   $("fieldName").textContent = kind === "task" ? "What needs doing?" : "What do you get?";
@@ -333,7 +371,10 @@ $("form").onsubmit = e => {
       Object.assign(item, { text, days });
       item.doneOn = isOnce(item) && wasDone ? today() : null;
       if (!isOnce(item) && wasDone && !day().done.includes(item.id)) day().done.push(item.id);
-    } else data.tasks.push({ id: newId(), text, days, created: today(), doneOn: null });
+    } else {
+      const sched = editing.forDate && editing.forDate !== today() ? editing.forDate : null;
+      data.tasks.push({ id: newId(), text, days, created: sched || today(), doneOn: null, scheduled: days.length ? null : sched });
+    }
     checkWin();
   }
   $("dialog").close();
@@ -381,7 +422,113 @@ $("file").onchange = async e => {
 
 /* ---------- Start ---------- */
 document.querySelectorAll(".tab").forEach(t => t.onclick = () => { view = t.dataset.view; render(); scrollTo(0, 0); });
-$("add").onclick = () => openDialog(view === "today" ? "task" : "reward");
+$("add").onclick = () => {
+  if (view === "rewards") openDialog("reward");
+  else if (view === "calendar" && calSelected) openDialog("task", null, calSelected);
+  else openDialog("task");
+};
+/* ---------- Calendar ---------- */
+let calYear = new Date().getFullYear(), calMonth = new Date().getMonth(), calSelected = today();
+
+function dueOn(key) { return data.tasks.filter(t => isDue(t, key)); }
+function dayDone(key) {
+  const rec = data.days[key], due = dueOn(key);
+  if (!due.length) return null;
+  const doneCount = due.filter(t => {
+    if (isOnce(t)) return t.doneOn === key;
+    return rec?.done?.includes(t.id);
+  }).length;
+  if (doneCount === due.length) return "done";
+  if (doneCount > 0) return "partial";
+  return key < today() ? "missed" : null;
+}
+
+function renderCalendar() {
+  $("calMonth").textContent = new Date(calYear, calMonth).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  const grid = $("calGrid");
+  grid.replaceChildren();
+  DAY_NAMES.forEach(d => grid.append(el("div", { className: "cal-head", textContent: d })));
+
+  const first = new Date(calYear, calMonth, 1);
+  const startDay = first.getDay();
+  const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+  const prevDays = new Date(calYear, calMonth, 0).getDate();
+
+  for (let i = startDay - 1; i >= 0; i--) {
+    grid.append(el("button", { className: "cal-cell other", textContent: prevDays - i, disabled: true }));
+  }
+
+  for (let d = 1; d <= daysInMonth; d++) {
+    const key = dateKey(new Date(calYear, calMonth, d, 12));
+    const cls = ["cal-cell"];
+    if (key === today()) cls.push("today");
+    if (key === calSelected) cls.push("selected");
+    const btn = el("button", { className: cls.join(" "), textContent: d });
+    btn.onclick = () => { calSelected = key; renderCalendar(); renderCalDay(); };
+    const status = dayDone(key);
+    if (status) {
+      const dot = el("div", { className: "cal-dot" });
+      dot.append(el("span", { className: "dot-" + status }));
+      btn.append(dot);
+    }
+    grid.append(btn);
+  }
+
+  const totalCells = startDay + daysInMonth;
+  const remaining = (7 - totalCells % 7) % 7;
+  for (let i = 1; i <= remaining; i++) {
+    grid.append(el("button", { className: "cal-cell other", textContent: i, disabled: true }));
+  }
+}
+
+function renderCalDay() {
+  const box = $("calDay");
+  if (!calSelected) { box.replaceChildren(); return; }
+  const d = fromKey(calSelected);
+  const label = calSelected === today() ? "Today" : d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+  const due = dueOn(calSelected);
+  const rec = data.days[calSelected];
+  const isPast = calSelected < today();
+  const isFuture = calSelected > today();
+
+  const header = el("div", { className: "cal-day-header" });
+  header.append(el("h2", { textContent: label }));
+  if (isFuture || calSelected === today()) {
+    const addBtn = el("button", { className: "btn small", textContent: "+ Add" });
+    addBtn.onclick = () => openDialog("task", null, calSelected);
+    header.append(addBtn);
+  }
+
+  const rows = due.map(t => {
+    const done = isOnce(t) ? t.doneOn === calSelected : rec?.done?.includes(t.id);
+    const li = el("li", { className: done ? "done" : "" });
+    if (calSelected === today()) {
+      const box = el("input", { type: "checkbox", checked: isDone(t), onchange: e => { toggle(t, e.target.checked); renderCalendar(); renderCalDay(); } });
+      box.setAttribute("aria-label", t.text);
+      li.append(el("label", { className: "tick" }, box));
+    } else if (isPast) {
+      const mark = el("div", { className: "tick", style: "pointer-events:none" });
+      const fake = el("input", { type: "checkbox", checked: done, disabled: true });
+      fake.style.pointerEvents = "none";
+      mark.append(fake);
+      li.append(mark);
+    }
+    const note = repeatText(t);
+    li.append(el("div", { className: "row" }, el("span", { className: "words", textContent: t.text }), note ? el("small", { textContent: note }) : null));
+    return li;
+  });
+
+  const empty = !due.length ? el("p", { className: "empty", textContent: isPast ? "Nothing was scheduled" : "Nothing scheduled yet" }) : null;
+  box.replaceChildren(header, ...(rows.length ? rows : empty ? [empty] : []));
+}
+
+$("calPrev").onclick = () => { calMonth--; if (calMonth < 0) { calMonth = 11; calYear--; } renderCalendar(); };
+$("calNext").onclick = () => { calMonth++; if (calMonth > 11) { calMonth = 0; calYear++; } renderCalendar(); };
+
+const origRender = render;
+const patchedRender = () => { origRender(); if (view === "calendar") { renderCalendar(); renderCalDay(); } };
+render = patchedRender;
+
 read();
 render();
 let shown = today();
