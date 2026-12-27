@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#d9e4f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14213f" media="(prefers-color-scheme: dark)">
+<title>Shutters</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+@font-face { font-family: "Bricolage"; src: url("font.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
+:root {
+  color-scheme: light dark;
+  --ground: #d9e4f8; --raised: #eef3fc; --ink: #14213f; --soft: #4a5878; --line: #aebfde;
+  --shutter: #2c4fd8; --shutter-edge: #1f3cb0; --action: #2c4fd8; --on-action: #ffffff;
+  --reward: #ffc42e; --on-reward: #14213f; --danger: #a8224a;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #14213f; --raised: #1f3059; --ink: #eaf0fd; --soft: #aebce0; --line: #3d5185;
+    --shutter: #4b6bea; --shutter-edge: #3450c0; --action: #b9c9ff; --on-action: #14213f; --danger: #ff9db8;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 400 1.0625rem/1.45 "Bricolage", system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.app { max-width: 34rem; margin: 0 auto; padding: calc(1.25rem + env(safe-area-inset-top)) 1.25rem calc(8rem + env(safe-area-inset-bottom)); }
+h1 { margin: 0; font-size: 2rem; font-weight: 700; line-height: 1.1; letter-spacing: -.02em; }
+h2 { margin: 2.25rem 0 .5rem; font-size: 1.25rem; font-weight: 700; }
+.sub { margin: .35rem 0 1.25rem; color: var(--soft); }
+
+/* The reward, with one shutter for each to-do */
+.window { position: relative; height: 13rem; overflow: hidden; border-radius: 6px; background: var(--reward); color: var(--on-reward); }
+.prize { position: absolute; inset: 0; display: grid; place-content: center; padding: 1.25rem; text-align: center; font-size: clamp(1.75rem, 9vw, 2.75rem); font-weight: 800; line-height: 1.05; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.prize.long { font-size: 1.5rem; }
+.slats { position: absolute; inset: 0; display: flex; pointer-events: none; }
+.slat { flex: 1; background: var(--shutter); border-right: 3px solid var(--shutter-edge); transform-origin: top; transition: transform .5s cubic-bezier(.6, 0, .2, 1); }
+.slat:last-child { border-right: 0; }
+.slat.open { transform: scaleY(0); }
+.notice { position: absolute; inset: 0; display: grid; place-content: center; padding: 1.5rem; text-align: center; color: #fff; background: var(--shutter-edge); font-weight: 600; font-size: 1.25rem; }
+.status { margin: .75rem 0 1.5rem; font-weight: 600; }
+
+ul { list-style: none; margin: 0; padding: 0; }
+li { display: flex; align-items: center; gap: .25rem; border-bottom: 1px solid var(--line); }
+.tick { flex: none; width: 3rem; height: 3.5rem; margin-left: -.6rem; display: grid; place-items: center; }
+.tick input { appearance: none; width: 1.75rem; height: 1.75rem; margin: 0; border: 2px solid var(--action); border-radius: 4px; display: grid; place-items: center; cursor: pointer; }
+.tick input:checked { background: var(--action); }
+.tick input:checked::after { content: ""; width: .45rem; height: .85rem; border: solid var(--on-action); border-width: 0 3px 3px 0; transform: translateY(-.1rem) rotate(45deg); }
+.row { flex: 1; min-width: 0; min-height: 3.5rem; padding: .5rem 0; border: 0; background: none; text-align: left; overflow-wrap: anywhere; }
+.row small { display: block; color: var(--soft); font-size: .875rem; }
+.done .words { color: var(--soft); text-decoration: line-through; }
+.empty { color: var(--soft); margin: .5rem 0; }
+
+.btn { white-space: nowrap; min-height: 3rem; padding: .5rem 1.25rem; border: 2px solid var(--action); border-radius: 6px; background: none; color: var(--ink); font-weight: 600; }
+.btn.main { background: var(--action); color: var(--on-action); }
+.btn.small { min-height: 2.75rem; padding: .25rem .9rem; flex: none; }
+.btn.remove { border-color: transparent; color: var(--danger); padding-inline: .25rem; }
+.actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1rem; }
+
+nav { position: fixed; inset: auto 0 0; background: var(--raised); border-top: 1px solid var(--line); padding: .6rem 1.25rem calc(.6rem + env(safe-area-inset-bottom)); }
+nav div { max-width: 31.5rem; margin: 0 auto; display: flex; gap: .25rem; align-items: center; }
+nav .tab { min-height: 3rem; padding: 0 .7rem; border: 0; background: none; color: var(--soft); font-weight: 600; }
+nav .tab[aria-current] { color: var(--ink); text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 6px; }
+nav .btn { margin-left: auto; padding-inline: 1rem; }
+
+dialog { width: min(30rem, calc(100vw - 2rem)); border: 0; border-radius: 8px; padding: 1.5rem; background: var(--raised); color: var(--ink); }
+dialog::backdrop { background: rgb(10 18 40 / .6); }
+dialog h2 { margin: 0 0 1rem; }
+label.field { display: block; font-weight: 600; }
+.field input { display: block; width: 100%; margin-top: .35rem; min-height: 3rem; padding: .5rem .75rem; border: 2px solid var(--line); border-radius: 6px; background: var(--ground); font-weight: 400; }
+fieldset { border: 0; margin: 1.25rem 0 0; padding: 0; }
+legend { padding: 0; font-weight: 600; margin-bottom: .35rem; }
+.days { display: grid; grid-template-columns: repeat(7, 1fr); gap: .3rem; }
+.days label { position: relative; }
+.days input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.days span { display: grid; place-items: center; min-height: 2.75rem; border: 2px solid var(--line); border-radius: 6px; font-size: .9375rem; font-weight: 600; }
+.days input:checked + span { background: var(--action); border-color: var(--action); color: var(--on-action); }
+.days input:focus-visible + span { outline: 3px solid var(--ink); outline-offset: 2px; }
+.hint { color: var(--soft); font-size: .9375rem; margin: .5rem 0 0; }
+
+.toast { position: fixed; left: 50%; bottom: calc(5.5rem + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 2rem); display: flex; align-items: center; gap: .75rem; padding: .5rem 1rem; border-radius: 6px; background: var(--ink); color: var(--ground); }
+.toast button { min-height: 2.75rem; border: 0; background: none; color: inherit; font-weight: 700; text-decoration: underline; }
+@media (prefers-reduced-motion: reduce) { .slat { transition: none; } }
+</style>
+</head>
+<body>
+<main class="app">
+  <section id="today">
+    <h1 id="date"></h1>
+    <p class="sub" id="streak"></p>
+    <div class="window">
+      <div class="prize" id="prize" aria-hidden="true"></div>
+      <div class="slats" id="slats" aria-hidden="true"></div>
+      <div class="notice" id="notice" hidden></div>
+    </div>
+    <p class="status" id="status" role="status"></p>
+    <ul id="tasks"></ul>
+    <h2 id="laterTitle">On other days</h2>
+    <ul id="later"></ul>
+  </section>
+
+  <section id="rewards" hidden>
+    <h1>Rewards</h1>
+    <p class="sub">One is picked at random each day. Finish every to-do to earn it.</p>
+    <ul id="pool"></ul>
+    <h2>Earned, not used yet</h2>
+    <ul id="earned"></ul>
+    <h2>Backup</h2>
+    <p class="hint">Everything is saved in this browser only. Clearing its site data erases it, so save a copy now and then.</p>
+    <div class="actions">
+      <button class="btn" id="export">Save backup</button>
+      <button class="btn" id="import">Restore backup</button>
+      <input type="file" id="file" accept="application/json,.json" hidden>
+    </div>
+  </section>
+</main>
+
+<nav aria-label="Main"><div>
+  <button class="tab" data-view="today">Today</button>
+  <button class="tab" data-view="rewards">Rewards</button>
+  <button class="btn main" id="add"></button>
+</div></nav>
+
+<dialog id="dialog" aria-labelledby="dialogTitle">
+  <form id="form">
+    <h2 id="dialogTitle"></h2>
+    <label class="field"><span id="fieldName"></span><input id="text" maxlength="120" required autocomplete="off"></label>
+    <fieldset id="repeat">
+      <legend>Repeat on</legend>
+      <div class="days" id="days"></div>
+      <p class="hint">Pick no days for a one-time to-do. It stays on the list until you finish it.</p>
+    </fieldset>
+    <div class="actions">
+      <button class="btn main" id="save"></button>
+      <button class="btn" type="button" id="cancel">Cancel</button>
+      <button class="btn remove" type="button" id="remove">Delete</button>
+    </div>
+  </form>
+</dialog>
+<div class="toast" id="toast" role="status" hidden><span></span><button hidden>Undo</button></div>
+
+<script>
+"use strict";
+const KEY = "shutters.v1";
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const STARTER_REWARDS = ["Takeout tonight", "An hour of games", "Good coffee out", "Sleep in tomorrow"];
+const $ = id => document.getElementById(id);
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const dateKey = (d = new Date()) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
+const fromKey = key => { const [y, m, d] = key.split("-").map(Number); return new Date(y, m - 1, d, 12); };
+
+/* ---------- Data ----------
+   tasks:   { id, text, days: [0-6], created, doneOn }   no days = one-time; doneOn is for one-time only
+   rewards: { id, text }
+   days:    { "YYYY-MM-DD": { done: [task ids], rewardId, count, won } }
+   earned:  { id, date, text, used } */
+const fresh = () => ({ tasks: [], rewards: STARTER_REWARDS.map(text => ({ id: newId(), text })), days: {}, earned: [] });
+
+function clean(raw) {
+  if (!raw || !["tasks", "rewards", "earned"].every(k => Array.isArray(raw[k])) || !raw.days || typeof raw.days !== "object" || Array.isArray(raw.days)) throw new Error("Not a Shutters backup");
+  const isDate = v => /^\d{4}-\d\d-\d\d$/.test(v), text = v => String(v ?? "").slice(0, 120), ok = x => x && x.id && x.text;
+  return {
+    tasks: raw.tasks.filter(ok).map(t => ({ id: String(t.id), text: text(t.text), days: (Array.isArray(t.days) ? t.days : []).filter(d => DAY_NAMES[d]), created: isDate(t.created) ? t.created : dateKey(), doneOn: isDate(t.doneOn) ? t.doneOn : null })),
+    rewards: raw.rewards.filter(ok).map(r => ({ id: String(r.id), text: text(r.text) })),
+    earned: raw.earned.filter(e => ok(e) && isDate(e.date)).map(e => ({ id: String(e.id), date: e.date, text: text(e.text), used: !!e.used })),
+    days: Object.fromEntries(Object.entries(raw.days).filter(([k, d]) => isDate(k) && d).map(([k, d]) => [k, { done: Array.isArray(d.done) ? d.done.map(String) : [], rewardId: d.rewardId ?? null, count: Number(d.count) || 0, won: !!d.won }])),
+  };
+}
+
+let data = fresh(), view = "today", editing = null, saveFailed = false;
+function read() {
+  let stored = null;
+  try { stored = localStorage.getItem(KEY); } catch { saveFailed = true; }
+  if (!stored) return;
+  try { data = clean(JSON.parse(stored)); }
+  catch { try { localStorage.setItem(KEY + ".damaged", stored); } catch {} }
+}
+function write() {
+  try { localStorage.setItem(KEY, JSON.stringify(data)); saveFailed = false; }
+  catch { if (!saveFailed) toast("Could not save. This browser is blocking storage or is full."); saveFailed = true; }
+}
+
+const today = () => dateKey();
+const isOnce = t => !t.days.length;
+const isDue = (t, key) => isOnce(t) ? !t.doneOn || t.doneOn === key : t.created <= key && t.days.includes(fromKey(key).getDay());
+const dueToday = () => data.tasks.filter(t => isDue(t, today()));
+const isDone = t => isOnce(t) ? t.doneOn === today() : day().done.includes(t.id);
+const day = () => data.days[today()] ??= { done: [], rewardId: null, count: 0, won: false };
+
+function todaysReward() {
+  const d = day(), current = data.rewards.find(r => r.id === d.rewardId);
+  if (current || !data.rewards.length) return current ?? null;
+  const y = fromKey(today()); y.setDate(y.getDate() - 1);
+  const last = data.days[dateKey(y)]?.rewardId;
+  const choices = data.rewards.length > 1 ? data.rewards.filter(r => r.id !== last) : data.rewards;
+  const pick = choices[Math.floor(Math.random() * choices.length)];
+  d.rewardId = pick.id;
+  return pick;
+}
+
+// Won days count. A day with nothing due neither adds nor breaks. Today breaks nothing until it is over.
+function streak() {
+  const keys = [...Object.keys(data.days), ...data.tasks.map(t => t.created)].sort();
+  if (!keys.length) return 0;
+  let n = day().won ? 1 : 0;
+  const d = fromKey(today());
+  for (;;) {
+    d.setDate(d.getDate() - 1);
+    const key = dateKey(d);
+    if (key < keys[0]) return n;
+    const rec = data.days[key];
+    if (rec?.won) n++;
+    else if (rec ? rec.count : data.tasks.some(t => !isOnce(t) && isDue(t, key))) return n;
+  }
+}
+
+function checkWin() {
+  const due = dueToday(), d = day();
+  if (d.won || !due.length || !due.every(isDone)) return;
+  d.won = true;
+  const reward = todaysReward();
+  if (reward) data.earned.unshift({ id: newId(), date: today(), text: reward.text, used: false });
+}
+function toggle(task, on) {
+  const d = day();
+  if (isOnce(task)) task.doneOn = on ? today() : null;
+  else d.done = on ? [...new Set([...d.done, task.id])] : d.done.filter(id => id !== task.id);
+  if (on) checkWin();
+  else if (d.won && !data.earned.some(e => e.date === today() && e.used)) {
+    d.won = false; // an unticked mistake takes the reward back, unless it is used
+    data.earned = data.earned.filter(e => e.date !== today());
+  }
+  render();
+}
+
+/* ---------- Drawing ---------- */
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children.filter(c => c != null));
+  return node;
+}
+function repeatText(t) {
+  if (isOnce(t)) return t.created < today() && !t.doneOn ? "Carried over" : null;
+  const s = [...t.days].sort().join("");
+  return s === "0123456" ? "Every day" : s === "12345" ? "Weekdays" : s === "06" ? "Weekends" : [...t.days].sort().map(d => DAY_NAMES[d]).join(", ");
+}
+const rowButton = (kind, item, note) => {
+  const b = el("button", { className: "row", onclick: () => openDialog(kind, item) }, el("span", { className: "words", textContent: item.text }), note ? el("small", { textContent: note }) : null);
+  b.setAttribute("aria-label", "Edit " + item.text + (note ? ", " + note : ""));
+  return b;
+};
+const fill = (id, rows, empty) => $(id).replaceChildren(...(rows.length ? rows : empty ? [el("p", { className: "empty", textContent: empty })] : []));
+
+function render() {
+  const focus = document.activeElement?.dataset?.focus;
+  const due = dueToday(), done = due.filter(isDone).length, left = due.length - done, reward = todaysReward(), won = day().won, n = streak();
+  day().count = due.length;
+
+  $("today").hidden = view !== "today";
+  $("rewards").hidden = view !== "rewards";
+  document.querySelectorAll(".tab").forEach(t => t.dataset.view === view ? t.setAttribute("aria-current", "page") : t.removeAttribute("aria-current"));
+  $("add").textContent = view === "today" ? "Add to-do" : "Add reward";
+
+  $("date").textContent = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+  $("streak").textContent = n ? n + (n === 1 ? " day finished in a row" : " days finished in a row") : "Finish today to start a streak";
+
+  const earnedNow = data.earned.find(e => e.date === today()), prize = won ? earnedNow?.text ?? "All done" : reward?.text ?? "";
+  $("prize").textContent = prize;
+  $("prize").classList.toggle("long", prize.length > 45);
+  won ? $("prize").removeAttribute("aria-hidden") : $("prize").setAttribute("aria-hidden", "true");
+  const notice = won ? "" : !due.length ? "Add a to-do and a reward goes behind the shutters" : !reward ? "Add a reward to hide one here" : "";
+  $("notice").hidden = !notice;
+  $("notice").textContent = notice;
+  drawSlats(due, won);
+  $("status").textContent = won ? (earnedNow ? "You earned it. It's saved under Rewards." : "Everything is done for today.") : due.length ? left + (left === 1 ? " to-do left" : " to-dos left") + " to open the shutters" : "";
+
+  fill("tasks", due.map(t => {
+    const box = el("input", { type: "checkbox", checked: isDone(t), onchange: e => toggle(t, e.target.checked) });
+    box.dataset.focus = t.id;
+    box.setAttribute("aria-label", t.text);
+    return el("li", { className: isDone(t) ? "done" : "" }, el("label", { className: "tick" }, box), rowButton("task", t, repeatText(t)));
+  }));
+  const later = data.tasks.filter(t => !isOnce(t) && !isDue(t, today()));
+  $("laterTitle").hidden = !later.length;
+  fill("later", later.map(t => el("li", {}, rowButton("task", t, repeatText(t)))));
+
+  fill("pool", data.rewards.map(r => el("li", {}, rowButton("reward", r))), "No rewards yet. Add something you'd look forward to.");
+  fill("earned", data.earned.filter(e => !e.used).map(e => el("li", {},
+    el("div", { className: "row" }, el("span", { textContent: e.text }), el("small", { textContent: "Earned " + fromKey(e.date).toLocaleDateString(undefined, { month: "short", day: "numeric" }) })),
+    (() => { const b = el("button", { className: "btn small", textContent: "Use", onclick: () => { e.used = true; render(); toast("Used " + e.text, () => { e.used = false; }); } }); b.setAttribute("aria-label", "Use " + e.text); return b; })())),
+    "Nothing waiting. Finish a day to earn one.");
+
+  if (focus) document.querySelector(`[data-focus="${CSS.escape(focus)}"]`)?.focus();
+  write();
+}
+// Keep the same shutters between draws, so that each one can slide.
+function drawSlats(due, won) {
+  const box = $("slats"), ids = due.map(t => t.id).join();
+  if (box.dataset.ids !== ids) { box.dataset.ids = ids; box.replaceChildren(...due.map(t => el("div", { className: "slat" + (won || isDone(t) ? " open" : "") }))); }
+  due.forEach((t, i) => box.children[i].classList.toggle("open", won || isDone(t)));
+}
+
+/* ---------- Add and edit ---------- */
+DAY_NAMES.forEach((name, i) => $("days").append(el("label", {}, el("input", { type: "checkbox", value: i }), el("span", { textContent: name }))));
+function openDialog(kind, item = null) {
+  editing = { kind, item };
+  const noun = kind === "task" ? "to-do" : "reward";
+  $("dialogTitle").textContent = (item ? "Edit " : "Add ") + noun;
+  $("fieldName").textContent = kind === "task" ? "What needs doing?" : "What do you get?";
+  $("save").textContent = item ? "Save" : "Add " + noun;
+  $("text").value = item?.text ?? "";
+  $("repeat").hidden = kind !== "task";
+  $("days").querySelectorAll("input").forEach(b => b.checked = !!item?.days?.includes(Number(b.value)));
+  $("remove").hidden = !item;
+  $("dialog").showModal();
+  if (!item) $("text").focus();
+}
+$("form").onsubmit = e => {
+  e.preventDefault();
+  const text = $("text").value.trim(), { kind, item } = editing;
+  if (!text) { $("text").value = ""; $("text").reportValidity(); return; }
+  if (kind === "reward") item ? item.text = text : data.rewards.push({ id: newId(), text });
+  else {
+    const days = [...$("days").querySelectorAll("input:checked")].map(b => Number(b.value));
+    if (item) {
+      const wasDone = isDone(item);
+      Object.assign(item, { text, days });
+      item.doneOn = isOnce(item) && wasDone ? today() : null;
+      if (!isOnce(item) && wasDone && !day().done.includes(item.id)) day().done.push(item.id);
+    } else data.tasks.push({ id: newId(), text, days, created: today(), doneOn: null });
+    checkWin();
+  }
+  $("dialog").close();
+  render();
+};
+$("cancel").onclick = () => $("dialog").close();
+$("remove").onclick = () => {
+  const { kind, item } = editing, before = JSON.stringify(data), list = kind === "task" ? "tasks" : "rewards";
+  data[list] = data[list].filter(x => x !== item);
+  if (kind === "task") checkWin();
+  $("dialog").close();
+  render();
+  toast("Deleted " + item.text, () => { data = JSON.parse(before); });
+};
+
+let toastTimer;
+function toast(text, undo) {
+  const [words, button] = $("toast").children;
+  words.textContent = text;
+  button.hidden = !undo;
+  button.onclick = () => { $("toast").hidden = true; undo(); render(); };
+  $("toast").hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $("toast").hidden = true; }, 6000);
+}
+
+/* ---------- Backup ---------- */
+$("export").onclick = () => {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+  el("a", { href: url, download: "shutters-backup-" + today() + ".json" }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+};
+$("import").onclick = () => $("file").click();
+$("file").onchange = async e => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    const next = clean(JSON.parse(await file.text())), before = data;
+    data = next;
+    render();
+    toast("Backup restored", () => { data = before; });
+  } catch { toast("That file isn't a Shutters backup. Nothing was changed."); }
+};
+
+/* ---------- Start ---------- */
+document.querySelectorAll(".tab").forEach(t => t.onclick = () => { view = t.dataset.view; render(); scrollTo(0, 0); });
+$("add").onclick = () => openDialog(view === "today" ? "task" : "reward");
+read();
+render();
+let shown = today();
+const refreshDay = () => { if (today() !== shown) { shown = today(); $("toast").hidden = true; render(); } };
+setInterval(refreshDay, 30000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshDay(); });
+addEventListener("storage", e => { if (e.key === KEY && e.newValue) { if ($("dialog").open) $("dialog").close(); $("toast").hidden = true; read(); render(); } });
+navigator.storage?.persist?.();
+if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>
